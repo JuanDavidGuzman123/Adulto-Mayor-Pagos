@@ -115,6 +115,7 @@ model Payment {
   @@unique([beneficiaryId, paymentPeriodId])
   @@index([paymentPeriodId])
   @@index([registeredById])
+  @@index([paymentPeriodId, registeredById])
   @@index([createdAt])
 }
 
