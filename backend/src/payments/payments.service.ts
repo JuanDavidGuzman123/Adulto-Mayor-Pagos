@@ -21,13 +21,27 @@ export class PaymentsService {
   async create(dto: CreatePaymentDto, userId: string) {
     const beneficiaryDoc = dto.beneficiaryDocument.trim();
     const claimantDoc = dto.claimantDocument.trim();
-    const period = dto.paymentPeriod.trim();
 
     const beneficiary = await this.prisma.beneficiary.findUnique({
       where: { document: beneficiaryDoc },
       include: { proxies: true },
     });
     if (!beneficiary) throw new NotFoundException('Beneficiario no encontrado');
+
+    // El periodo se toma automáticamente del periodo activo (el de la última importación de Excel).
+    let activePeriod = await this.prisma.paymentPeriod.findFirst({ where: { isActive: true }, orderBy: { startedAt: 'desc' } });
+    if (!activePeriod) {
+      // Compatibilidad: si ya hubo importaciones antes de esta función, crear periodo desde la última importación.
+      const lastImport = await this.prisma.importRun.findFirst({ orderBy: { createdAt: 'desc' } });
+      if (lastImport) {
+        await this.prisma.paymentPeriod.updateMany({ where: { isActive: true }, data: { isActive: false, endedAt: new Date() } });
+        activePeriod = await this.prisma.paymentPeriod.create({
+          data: { name: lastImport.fileName || 'Periodo importado', isActive: true, startedAt: lastImport.createdAt, importRunId: lastImport.id },
+        });
+      } else {
+        throw new BadRequestException('No hay un periodo activo. Importe el archivo Excel para iniciar un periodo.');
+      }
+    }
 
     // El pago solo lo puede reclamar un apoderado asociado al beneficiario.
     const claimantType = ClaimantType.APODERADO;
@@ -43,7 +57,7 @@ export class PaymentsService {
 
     // Anti-duplicado por (beneficiario, periodo). También respaldado por restricción única en BD.
     const existing = await this.prisma.payment.findUnique({
-      where: { beneficiaryId_paymentPeriod: { beneficiaryId: beneficiary.id, paymentPeriod: period } },
+      where: { beneficiaryId_paymentPeriodId: { beneficiaryId: beneficiary.id, paymentPeriodId: activePeriod.id } },
     });
     if (existing) {
       throw new ConflictException('Este beneficiario ya tiene un pago registrado para este periodo');
@@ -53,7 +67,8 @@ export class PaymentsService {
       return await this.prisma.payment.create({
         data: {
           beneficiaryId: beneficiary.id,
-          paymentPeriod: period,
+          paymentPeriodId: activePeriod.id,
+          paymentPeriod: activePeriod.name,
           paymentDate: new Date(dto.paymentDate),
           claimantType,
           claimantDocument: claimantDoc,

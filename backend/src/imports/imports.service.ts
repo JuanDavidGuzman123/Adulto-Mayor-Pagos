@@ -267,6 +267,23 @@ export class ImportsService {
       data: { fileName: file.originalname, status: ImportStatus.PROCESSING, createdById: userId },
     });
 
+    // Cada importación de Excel inicia un nuevo periodo automáticamente.
+    // El periodo anterior se cierra y este queda como activo.
+    await this.prisma.$transaction([
+      this.prisma.paymentPeriod.updateMany({
+        where: { isActive: true },
+        data: { isActive: false, endedAt: new Date() },
+      }),
+      this.prisma.paymentPeriod.create({
+        data: {
+          name: file.originalname || 'Periodo importado',
+          isActive: true,
+          startedAt: new Date(),
+          importRunId: run.id,
+        },
+      }),
+    ]);
+
     const errors: Array<{ row: number; message: string }> = [];
     let totalRows = 0;
     let processedRows = 0;

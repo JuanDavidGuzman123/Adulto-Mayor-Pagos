@@ -1,4 +1,4 @@
-import { IsDateString, IsEnum, IsNotEmpty, IsString } from 'class-validator';
+﻿import { IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { ClaimantType } from '@prisma/client';
 
 export class CreatePaymentDto {
@@ -6,9 +6,9 @@ export class CreatePaymentDto {
   @IsNotEmpty()
   beneficiaryDocument!: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  paymentPeriod!: string;
+  paymentPeriod?: string;
 
   @IsDateString()
   paymentDate!: string;

@@ -11,7 +11,7 @@ import {
   XCircleIcon,
   AlertIcon,
 } from '../components/Icons';
-import { Alert, Badge, Button, Card, Field, Modal, Spinner, TextInput, cn, type Tone } from '../components/ui';
+import { Alert, Badge, Button, Card, Field, Modal, Spinner, TextInput, cn } from '../components/ui';
 import type { BeneficiaryResult } from '../types';
 
 const EXTRA_LABELS: Record<string, string> = {
@@ -70,7 +70,6 @@ export function ConsultBeneficiaryPage() {
   const [data, setData] = useState<BeneficiaryResult | null>(null);
 
   const [claimantDoc, setClaimantDoc] = useState('');
-  const [period, setPeriod] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payMsg, setPayMsg] = useState('');
   const [payErr, setPayErr] = useState('');
@@ -157,8 +156,8 @@ export function ConsultBeneficiaryPage() {
 
   const openConfirm = () => {
     if (!data?.beneficiary || !validation?.ok) return;
-    if (!period.trim()) {
-      setPayErr('Ingrese el periodo o ciclo de pago.');
+    if (!paymentDate) {
+      setPayErr('Seleccione la fecha de pago.');
       return;
     }
     setPayErr('');
@@ -176,7 +175,6 @@ export function ConsultBeneficiaryPage() {
         method: 'POST',
         body: JSON.stringify({
           beneficiaryDocument: data.beneficiary.document,
-          paymentPeriod: period.trim(),
           paymentDate,
           claimantType: 'APODERADO',
           claimantDocument: claimantDoc.trim(),
@@ -184,15 +182,12 @@ export function ConsultBeneficiaryPage() {
       });
       await search(data.beneficiary.document);
       setPayMsg('Pago registrado correctamente.');
-      setPeriod('');
     } catch (err: any) {
       setPayErr(err.message || 'No se pudo registrar el pago');
     } finally {
       setPaying(false);
     }
   };
-
-
 
   return (
     <div className="space-y-5">
@@ -317,9 +312,9 @@ export function ConsultBeneficiaryPage() {
                   <ul className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
                     {data.beneficiary.recentPayments.map((p) => (
                       <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                        <span className="font-medium text-slate-800">Periodo {p.paymentPeriod}</span>
+                        <span className="font-medium text-slate-800">Pago registrado</span>
                         <span className="text-slate-600">{new Date(p.paymentDate).toLocaleDateString('es-CO')}</span>
-                        <Badge tone={p.claimantType === 'BENEFICIARIO' ? 'blue' : 'slate'}>{p.claimantType === 'BENEFICIARIO' ? 'Beneficiario' : 'Apoderado'}</Badge>
+                        <Badge tone="slate">Apoderado</Badge>
                       </li>
                     ))}
                   </ul>
@@ -391,10 +386,7 @@ export function ConsultBeneficiaryPage() {
                 <h2 className="text-lg font-bold text-brand-900">Registrar pago</h2>
               </div>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Field label="Periodo / ciclo">
-                  <TextInput placeholder="Ej: 2026-05" value={period} onChange={(e) => setPeriod(e.target.value)} />
-                </Field>
+              <div className="mt-4">
                 <Field label="Fecha del pago">
                   <TextInput type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} />
                 </Field>
@@ -450,7 +442,6 @@ export function ConsultBeneficiaryPage() {
             {[
               ['Beneficiario', data.beneficiary.fullName],
               ['Documento', data.beneficiary.document],
-              ['Periodo', period.trim()],
               ['Fecha de pago', new Date(`${paymentDate}T00:00:00`).toLocaleDateString('es-CO')],
               ['Reclamante', 'Apoderado'],
               ['Documento apoderado', claimantDoc.trim()],

@@ -1,30 +1,67 @@
-import { Injectable } from '@nestjs/common';
+﻿import { Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../prisma/prisma.service';
+
+function monthName(date: Date) {
+  return date.toLocaleDateString('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+function formatRange(start: Date, end: Date | null) {
+  const s = monthName(start);
+  const e = monthName(end ?? new Date());
+  if (s === e) return s;
+  return `de ${s} a ${e}`;
+}
 
 @Injectable()
 export class ReportsService {
   constructor(private prisma: PrismaService) {}
 
-  async summary(period?: string) {
-    const where = period ? { paymentPeriod: period } : {};
-    const [totalPayments, byPeriod, byUser, recent] = await Promise.all([
+  async summary(periodId?: string) {
+    const where = periodId ? { paymentPeriodId: periodId } : {};
+    const [totalPayments, byPeriod, byUser, recent, periods] = await Promise.all([
       this.prisma.payment.count({ where }),
-      this.prisma.payment.groupBy({ by: ['paymentPeriod'], _count: { _all: true }, orderBy: { paymentPeriod: 'desc' } }),
+      this.prisma.payment.groupBy({ by: ['paymentPeriodId'], where, _count: { _all: true } }),
       this.prisma.payment.groupBy({ by: ['registeredById'], where, _count: { _all: true } }),
-      this.prisma.payment.findMany({ where, orderBy: { createdAt: 'desc' }, take: 50, include: { beneficiary: { select: { document: true, fullName: true } }, registeredBy: { select: { fullName: true, username: true } } } }),
+      this.prisma.payment.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        include: {
+          beneficiary: { select: { document: true, fullName: true } },
+          registeredBy: { select: { fullName: true, username: true } },
+          period: { select: { id: true, name: true, startedAt: true, endedAt: true, isActive: true } },
+        },
+      }),
+      this.prisma.paymentPeriod.findMany({ orderBy: { startedAt: 'desc' } }),
     ]);
 
-    const users = await this.prisma.user.findMany({ where: { id: { in: byUser.map((x) => x.registeredById) } }, select: { id: true, fullName: true, username: true } });
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: byUser.map((x) => x.registeredById) } },
+      select: { id: true, fullName: true, username: true },
+    });
     const userMap = new Map(users.map((u) => [u.id, u]));
+    const countMap = new Map(byPeriod.map((p) => [p.paymentPeriodId, p._count._all]));
+
+    const byPeriodRows = periods
+      .map((p) => ({
+        periodId: p.id,
+        period: p.name,
+        range: formatRange(p.startedAt, p.endedAt),
+        startedAt: p.startedAt,
+        endedAt: p.endedAt,
+        isActive: p.isActive,
+        total: countMap.get(p.id) ?? 0,
+      }))
+      .filter((p) => (periodId ? p.periodId === periodId : true));
+
+    // Si hay pagos sin periodo en el mapa (no debería), los ignoramos.
 
     return {
       totalPayments,
-      byPeriod: byPeriod.map((p) => ({ period: p.paymentPeriod, total: p._count._all })),
+      byPeriod: byPeriodRows,
       byUser: byUser.map((u) => ({ user: userMap.get(u.registeredById) ?? { id: u.registeredById }, total: u._count._all })),
       recent,
-      // "Pagos pendientes" / "beneficiarios consultados" no se calculan sin definición adicional
-      // (se documenta en el README/decisiones pendientes).
       notes: {
         pendingPayments: 'No calculable sin definir la fuente que indique quién debía recibir el pago en el periodo.',
         consultations: 'No se registra métrica de consultas para mantener el aplicativo simple (puede habilitarse).',
@@ -32,14 +69,23 @@ export class ReportsService {
     };
   }
 
-  async exportPayments(period?: string): Promise<Buffer> {
-    const where = period ? { paymentPeriod: period } : {};
-    const payments = await this.prisma.payment.findMany({ where, orderBy: { createdAt: 'desc' }, include: { beneficiary: { select: { document: true, fullName: true } }, registeredBy: { select: { fullName: true, username: true } } } });
+  async exportPayments(periodId?: string): Promise<Buffer> {
+    const where = periodId ? { paymentPeriodId: periodId } : {};
+    const payments = await this.prisma.payment.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        beneficiary: { select: { document: true, fullName: true } },
+        registeredBy: { select: { fullName: true, username: true } },
+        period: { select: { name: true, startedAt: true, endedAt: true } },
+      },
+    });
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Pagos');
     ws.columns = [
-      { header: 'Periodo', key: 'period', width: 16 },
+      { header: 'Periodo', key: 'period', width: 34 },
+      { header: 'Rango', key: 'range', width: 28 },
       { header: 'Fecha pago', key: 'date', width: 14 },
       { header: 'Documento beneficiario', key: 'benDoc', width: 20 },
       { header: 'Nombre beneficiario', key: 'benName', width: 36 },
@@ -51,7 +97,8 @@ export class ReportsService {
     ws.getRow(1).font = { bold: true };
     for (const p of payments) {
       ws.addRow({
-        period: p.paymentPeriod,
+        period: p.period?.name ?? p.paymentPeriod,
+        range: p.period ? formatRange(p.period.startedAt, p.period.endedAt) : '',
         date: p.paymentDate.toISOString().slice(0, 10),
         benDoc: p.beneficiary.document,
         benName: p.beneficiary.fullName,

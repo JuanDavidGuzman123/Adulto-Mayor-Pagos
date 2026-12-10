@@ -80,9 +80,26 @@ model Proxy {
   @@unique([beneficiaryId, document])
 }
 
+model PaymentPeriod {
+  id          String    @id @default(cuid())
+  name        String
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+  isActive    Boolean   @default(true)
+  importRunId String?   @unique
+  createdAt   DateTime  @default(now())
+
+  importRun ImportRun? @relation(fields: [importRunId], references: [id])
+  payments  Payment[]
+
+  @@index([isActive])
+  @@index([startedAt])
+}
+
 model Payment {
   id               String       @id @default(cuid())
   beneficiaryId    String
+  paymentPeriodId  String
   paymentPeriod    String
   paymentDate      DateTime
   claimantType     ClaimantType
@@ -90,31 +107,33 @@ model Payment {
   registeredById   String
   createdAt        DateTime     @default(now())
 
-  beneficiary  Beneficiary @relation(fields: [beneficiaryId], references: [id])
-  registeredBy User        @relation(fields: [registeredById], references: [id])
+  beneficiary   Beneficiary   @relation(fields: [beneficiaryId], references: [id])
+  registeredBy  User          @relation(fields: [registeredById], references: [id])
+  period        PaymentPeriod @relation(fields: [paymentPeriodId], references: [id])
 
   // Evita doble registro del mismo beneficiario en el mismo periodo.
-  @@unique([beneficiaryId, paymentPeriod])
-  @@index([paymentPeriod])
+  @@unique([beneficiaryId, paymentPeriodId])
+  @@index([paymentPeriodId])
   @@index([registeredById])
   @@index([createdAt])
 }
 
 model ImportRun {
-  id             String       @id @default(cuid())
+  id             String        @id @default(cuid())
   fileName       String
-  status         ImportStatus @default(PROCESSING)
-  totalRows      Int          @default(0)
-  processedRows  Int          @default(0)
-  createdRows    Int          @default(0)
-  updatedRows    Int          @default(0)
-  errorRows      Int          @default(0)
+  status         ImportStatus  @default(PROCESSING)
+  totalRows      Int           @default(0)
+  processedRows  Int           @default(0)
+  createdRows    Int           @default(0)
+  updatedRows    Int           @default(0)
+  errorRows      Int           @default(0)
   errors         Json?
   createdById    String
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime      @default(now())
   finishedAt     DateTime?
 
-  createdBy User @relation(fields: [createdById], references: [id])
+  createdBy User           @relation(fields: [createdById], references: [id])
+  period    PaymentPeriod?
 
   @@index([createdAt])
 }

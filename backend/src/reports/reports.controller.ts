@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
+﻿import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -13,14 +13,15 @@ export class ReportsController {
   constructor(private service: ReportsService) {}
 
   @Get('summary')
-  summary(@Query('period') period?: string) {
-    return this.service.summary(period);
+  summary(@Query('periodId') periodId?: string, @Query('period') period?: string) {
+    return this.service.summary(periodId || period);
   }
 
   @Get('export/payments')
-  async export(@Query('period') period: string | undefined, @Res() res: Response) {
-    const buf = await this.service.exportPayments(period);
-    const name = period ? `pagos_${period}.xlsx` : 'pagos.xlsx';
+  async export(@Query('periodId') periodId: string | undefined, @Query('period') period: string | undefined, @Res() res: Response) {
+    const id = periodId || period;
+    const buf = await this.service.exportPayments(id);
+    const name = id ? `pagos_periodo.xlsx` : 'pagos.xlsx';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
     res.send(buf);
