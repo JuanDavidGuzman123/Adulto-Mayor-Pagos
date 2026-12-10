@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  ASESORA
+}
+
+enum ClaimantType {
+  BENEFICIARIO
+  APODERADO
+}
+
+enum ImportStatus {
+  PROCESSING
+  COMPLETED
+  COMPLETED_WITH_ERRORS
+  FAILED
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  fullName           String
+  document           String    @unique
+  username           String    @unique
+  passwordHash       String
+  role               Role      @default(ASESORA)
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  payments    Payment[]
+  importRuns  ImportRun[]
+}
+
+model Beneficiary {
+  id           String   @id @default(cuid())
+  document     String   @unique
+  fullName     String
+  // Estado/habilitación según la información importada. Se mapea desde el Excel.
+  status       String?
+  isEnabled    Boolean?
+  notes        String?
+  // Campos adicionales del Excel que no tienen columna canónica.
+  extra        Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  proxies      Proxy[]
+  payments     Payment[]
+
+  @@index([document])
+  @@index([fullName])
+}
+
+model Proxy {
+  id            String    @id @default(cuid())
+  beneficiaryId String
+  document      String
+  fullName      String
+  // Autorización vigente cuando la información está disponible.
+  isAuthorized  Boolean?
+  validUntil    DateTime?
+  notes         String?
+  extra         Json?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  beneficiary Beneficiary @relation(fields: [beneficiaryId], references: [id], onDelete: Cascade)
+
+  @@index([document])
+  @@index([beneficiaryId])
+  @@unique([beneficiaryId, document])
+}
+
+model Payment {
+  id               String       @id @default(cuid())
+  beneficiaryId    String
+  paymentPeriod    String
+  paymentDate      DateTime
+  claimantType     ClaimantType
+  claimantDocument String
+  registeredById   String
+  createdAt        DateTime     @default(now())
+
+  beneficiary  Beneficiary @relation(fields: [beneficiaryId], references: [id])
+  registeredBy User        @relation(fields: [registeredById], references: [id])
+
+  // Evita doble registro del mismo beneficiario en el mismo periodo.
+  @@unique([beneficiaryId, paymentPeriod])
+  @@index([paymentPeriod])
+  @@index([registeredById])
+  @@index([createdAt])
+}
+
+model ImportRun {
+  id             String       @id @default(cuid())
+  fileName       String
+  status         ImportStatus @default(PROCESSING)
+  totalRows      Int          @default(0)
+  processedRows  Int          @default(0)
+  createdRows    Int          @default(0)
+  updatedRows    Int          @default(0)
+  errorRows      Int          @default(0)
+  errors         Json?
+  createdById    String
+  createdAt      DateTime     @default(now())
+  finishedAt     DateTime?
+
+  createdBy User @relation(fields: [createdById], references: [id])
+
+  @@index([createdAt])
+}
