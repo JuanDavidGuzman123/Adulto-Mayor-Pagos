@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+﻿import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import {
@@ -14,7 +14,53 @@ import {
 import { Alert, Badge, Button, Card, Field, Modal, Spinner, TextInput, cn, type Tone } from '../components/ui';
 import type { BeneficiaryResult } from '../types';
 
-type ClaimantType = 'BENEFICIARIO' | 'APODERADO';
+const EXTRA_LABELS: Record<string, string> = {
+  primer_nombre: 'Primer nombre',
+  segundo_nombre: 'Segundo nombre',
+  primer_apellido: 'Primer apellido',
+  segundo_apellido: 'Segundo apellido',
+  tipo_de_documento: 'Tipo de documento',
+  numero_de_cedula_sin_separador_de_miles: 'Número de cédula',
+  numero_de_cedula: 'Número de cédula',
+  municipio: 'Municipio',
+  departamento: 'Departamento',
+  direccion_regional: 'Dirección regional',
+  codigo_dane: 'Código DANE',
+  asesor_nacional: 'Asesor nacional',
+  no: 'No.',
+};
+
+function prettyLabel(key: string) {
+  if (EXTRA_LABELS[key]) return EXTRA_LABELS[key];
+  return key
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\w/, (c) => c.toUpperCase());
+}
+
+function ExtraData({
+  extra,
+  exclude,
+}: {
+  extra?: Record<string, unknown> | null;
+  exclude?: string[];
+}) {
+  if (!extra) return null;
+  const skip = new Set(exclude || []);
+  const entries = Object.entries(extra).filter(([k, v]) => !skip.has(k) && v !== null && v !== '' && v !== undefined);
+  if (entries.length === 0) return null;
+  return (
+    <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      {entries.map(([k, v]) => (
+        <div key={k} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{prettyLabel(k)}</dt>
+          <dd className="mt-0.5 text-sm font-medium text-slate-800 break-words">{String(v)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function ConsultBeneficiaryPage() {
   const [params] = useSearchParams();
@@ -23,7 +69,6 @@ export function ConsultBeneficiaryPage() {
   const [error, setError] = useState('');
   const [data, setData] = useState<BeneficiaryResult | null>(null);
 
-  const [claimantType, setClaimantType] = useState<ClaimantType>('BENEFICIARIO');
   const [claimantDoc, setClaimantDoc] = useState('');
   const [period, setPeriod] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -44,8 +89,8 @@ export function ConsultBeneficiaryPage() {
       const res = await api<BeneficiaryResult>(`/api/beneficiaries/by-document/${encodeURIComponent(doc)}`);
       setData(res);
       if (res.result === 'ENCONTRADO') {
-        setClaimantType('BENEFICIARIO');
-        setClaimantDoc(res.beneficiary?.document || doc);
+        // El pago solo lo puede reclamar un apoderado.
+        setClaimantDoc(res.beneficiary?.proxies?.[0]?.document || '');
       }
     } catch (err: any) {
       setError(err.message || 'No se pudo consultar el beneficiario');
@@ -68,42 +113,8 @@ export function ConsultBeneficiaryPage() {
     const b = data.beneficiary;
     const doc = claimantDoc.trim();
 
-    if (data.eligibility === 'NO_HABILITADO') {
-      return {
-        ok: false,
-        label: 'No habilitado',
-        detail: 'El beneficiario no está habilitado según la información importada.',
-        tone: 'red' as const,
-      };
-    }
-
     if (!doc) {
-      return { ok: false, label: 'Falta documento', detail: 'Ingrese el documento de quien reclama.', tone: 'amber' as const };
-    }
-
-    if (claimantType === 'BENEFICIARIO') {
-      if (doc !== b.document) {
-        return {
-          ok: false,
-          label: 'No habilitado',
-          detail: 'El documento ingresado no coincide con el documento del beneficiario.',
-          tone: 'red' as const,
-        };
-      }
-      if (data.eligibility === 'REQUIERE_REVISION') {
-        return {
-          ok: false,
-          label: 'Requiere revisión',
-          detail: 'El documento coincide, pero el estado del beneficiario no está definido en la base. Verifique la información antes de registrar.',
-          tone: 'amber' as const,
-        };
-      }
-      return {
-        ok: true,
-        label: 'Habilitado para reclamar',
-        detail: 'El documento coincide con el beneficiario y está habilitado.',
-        tone: 'green' as const,
-      };
+      return { ok: false, label: 'Falta documento', detail: 'Ingrese el documento del apoderado que reclama.', tone: 'amber' as const };
     }
 
     const proxy = b.proxies.find((p) => p.document === doc);
@@ -123,14 +134,6 @@ export function ConsultBeneficiaryPage() {
         tone: 'red' as const,
       };
     }
-    if (data.eligibility === 'REQUIERE_REVISION') {
-      return {
-        ok: false,
-        label: 'Requiere revisión',
-        detail: 'El apoderado coincide, pero el estado del beneficiario requiere revisión.',
-        tone: 'amber' as const,
-      };
-    }
     if (proxy.isAuthorized === null) {
       return {
         ok: true,
@@ -145,7 +148,7 @@ export function ConsultBeneficiaryPage() {
       detail: 'El apoderado está asociado y tiene autorización vigente.',
       tone: 'green' as const,
     };
-  }, [data, claimantType, claimantDoc]);
+  }, [data, claimantDoc]);
 
   const onSubmitSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -175,7 +178,7 @@ export function ConsultBeneficiaryPage() {
           beneficiaryDocument: data.beneficiary.document,
           paymentPeriod: period.trim(),
           paymentDate,
-          claimantType,
+          claimantType: 'APODERADO',
           claimantDocument: claimantDoc.trim(),
         }),
       });
@@ -189,17 +192,7 @@ export function ConsultBeneficiaryPage() {
     }
   };
 
-  const resultBadgeTone: Record<string, Tone> = {
-    HABILITADO: 'green',
-    NO_HABILITADO: 'red',
-    REQUIERE_REVISION: 'amber',
-  };
 
-  const eligibilityLabel: Record<string, string> = {
-    HABILITADO: 'Habilitado',
-    NO_HABILITADO: 'No habilitado',
-    REQUIERE_REVISION: 'Requiere revisión',
-  };
 
   return (
     <div className="space-y-5">
@@ -210,7 +203,7 @@ export function ConsultBeneficiaryPage() {
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Consulta</span>
         </div>
         <h1 className="mt-1.5 text-2xl font-bold text-brand-900">Consultar beneficiario</h1>
-        <p className="mt-1 text-sm text-slate-600">Busque por documento, valide quién reclama y registre el pago si corresponde.</p>
+        <p className="mt-1 text-sm text-slate-600">Busque por documento, valide el apoderado que reclama y registre el pago si corresponde.</p>
 
         <form onSubmit={onSubmitSearch} className="mt-4 flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
@@ -262,18 +255,16 @@ export function ConsultBeneficiaryPage() {
                     <p className="mt-0.5 text-sm text-slate-600">Documento: <span className="font-semibold text-slate-800">{data.beneficiary.document}</span></p>
                   </div>
                 </div>
-                <Badge tone={resultBadgeTone[data.eligibility || 'REQUIERE_REVISION'] || 'slate'}>
-                  {data.eligibility === 'HABILITADO' && <CheckCircleIcon size={14} />}
-                  {data.eligibility === 'NO_HABILITADO' && <XCircleIcon size={14} />}
-                  {data.eligibility === 'REQUIERE_REVISION' && <AlertIcon size={14} />}
-                  {eligibilityLabel[data.eligibility || ''] || 'Sin estado'}
+                <Badge tone={data.beneficiary.proxies.length > 0 ? 'green' : 'amber'}>
+                  {data.beneficiary.proxies.length > 0 ? <CheckCircleIcon size={14} /> : <AlertIcon size={14} />}
+                  {data.beneficiary.proxies.length > 0 ? 'Con apoderado' : 'Sin apoderado'}
                 </Badge>
               </div>
 
               <div className="grid gap-3 p-5 sm:grid-cols-2">
                 <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Estado importado</p>
-                  <p className="mt-1 font-semibold text-slate-800">{data.beneficiary.status || 'Sin información'}</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Apoderados registrados</p>
+                  <p className="mt-1 font-semibold text-slate-800">{data.beneficiary.proxies.length}</p>
                 </div>
                 <div className="rounded-xl bg-slate-50 p-4">
                   <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Pagos registrados</p>
@@ -284,21 +275,33 @@ export function ConsultBeneficiaryPage() {
               <div className="border-t border-slate-100 p-5">
                 <div className="flex items-center gap-2">
                   <UserIcon size={18} className="text-slate-400" />
+                  <h3 className="font-semibold text-brand-900">Datos del beneficiario</h3>
+                </div>
+                <ExtraData extra={data.beneficiary.extra} />
+                {!data.beneficiary.extra && <p className="mt-2 text-sm text-slate-500">No hay datos adicionales importados.</p>}
+              </div>
+
+              <div className="border-t border-slate-100 p-5">
+                <div className="flex items-center gap-2">
+                  <UserIcon size={18} className="text-slate-400" />
                   <h3 className="font-semibold text-brand-900">Apoderado</h3>
                 </div>
                 {data.beneficiary.proxies.length === 0 ? (
                   <p className="mt-2 text-sm text-slate-500">No hay apoderado registrado para este beneficiario.</p>
                 ) : (
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-3 space-y-3">
                     {data.beneficiary.proxies.map((p) => (
-                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm">
-                        <div>
-                          <p className="font-semibold text-slate-800">{p.fullName}</p>
-                          <p className="text-slate-600">Documento: {p.document}</p>
+                      <div key={p.id} className="rounded-xl border border-slate-200 px-4 py-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-slate-800">{p.fullName}</p>
+                            <p className="text-slate-600">Documento: {p.document}</p>
+                          </div>
+                          <Badge tone={p.isAuthorized === true ? 'green' : p.isAuthorized === false ? 'red' : 'amber'}>
+                            {p.isAuthorized === true ? 'Autorización vigente' : p.isAuthorized === false ? 'Sin autorización' : 'Vigencia sin dato'}
+                          </Badge>
                         </div>
-                        <Badge tone={p.isAuthorized === true ? 'green' : p.isAuthorized === false ? 'red' : 'amber'}>
-                          {p.isAuthorized === true ? 'Autorización vigente' : p.isAuthorized === false ? 'Sin autorización' : 'Vigencia sin dato'}
-                        </Badge>
+                        <ExtraData extra={p.extra} />
                       </div>
                     ))}
                   </div>
@@ -334,52 +337,28 @@ export function ConsultBeneficiaryPage() {
             <Card className="p-5">
               <div className="flex items-center gap-2">
                 <ShieldIcon size={19} className="text-brand-700" />
-                <h2 className="text-lg font-bold text-brand-900">Validar quién reclama</h2>
+                <h2 className="text-lg font-bold text-brand-900">Validar apoderado</h2>
               </div>
-
-              <div className="mt-4 space-y-2">
-                {[
-                  { value: 'BENEFICIARIO' as const, title: 'Reclama el beneficiario', desc: 'Debe coincidir el documento del beneficiario.' },
-                  { value: 'APODERADO' as const, title: 'Reclama el apoderado', desc: 'Debe estar asociado y autorizado.' },
-                ].map((opt) => {
-                  const active = claimantType === opt.value;
-                  return (
-                    <label
-                      key={opt.value}
-                      className={cn(
-                        'flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition',
-                        active ? 'border-brand-600 bg-brand-50/60 ring-1 ring-brand-600/20' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50',
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="claimantType"
-                        className="mt-0.5 h-4 w-4 accent-brand-700"
-                        checked={active}
-                        onChange={() => {
-                          setClaimantType(opt.value);
-                          setClaimantDoc(opt.value === 'BENEFICIARIO' ? data.beneficiary!.document : '');
-                          setPayErr('');
-                        }}
-                      />
-                      <span>
-                        <span className="block text-sm font-semibold text-slate-800">{opt.title}</span>
-                        <span className="block text-xs text-slate-500">{opt.desc}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
+              <p className="mt-1 text-sm text-slate-600">El pago solo puede ser reclamado por un apoderado asociado y autorizado.</p>
 
               <div className="mt-4">
-                <Field label="Documento de quien reclama">
+                <Field label="Documento del apoderado que reclama">
                   <TextInput
                     inputMode="numeric"
                     value={claimantDoc}
                     onChange={(e) => setClaimantDoc(e.target.value)}
-                    placeholder="Ingrese el documento"
+                    placeholder="Ingrese el documento del apoderado"
+                    list="proxy-docs"
                   />
+                  <datalist id="proxy-docs">
+                    {data.beneficiary.proxies.map((p) => (
+                      <option key={p.id} value={p.document}>{p.fullName}</option>
+                    ))}
+                  </datalist>
                 </Field>
+                {data.beneficiary.proxies.length === 0 && (
+                  <p className="mt-2 text-xs text-amber-700">Este beneficiario no tiene apoderados registrados; no es posible registrar el pago.</p>
+                )}
               </div>
 
               <div
@@ -401,7 +380,7 @@ export function ConsultBeneficiaryPage() {
                   </Badge>
                 </div>
                 <p className="mt-2 text-sm leading-relaxed text-slate-700">
-                  {validation?.detail || 'Seleccione quién reclama e ingrese el documento.'}
+                  {validation?.detail || 'Ingrese el documento del apoderado que reclama.'}
                 </p>
               </div>
             </Card>
@@ -473,8 +452,8 @@ export function ConsultBeneficiaryPage() {
               ['Documento', data.beneficiary.document],
               ['Periodo', period.trim()],
               ['Fecha de pago', new Date(`${paymentDate}T00:00:00`).toLocaleDateString('es-CO')],
-              ['Reclamante', claimantType === 'BENEFICIARIO' ? 'Beneficiario' : 'Apoderado'],
-              ['Documento reclamante', claimantDoc.trim()],
+              ['Reclamante', 'Apoderado'],
+              ['Documento apoderado', claimantDoc.trim()],
             ].map(([k, v]) => (
               <div key={k} className="flex items-center justify-between gap-4 px-4 py-2.5">
                 <dt className="text-slate-500">{k}</dt>

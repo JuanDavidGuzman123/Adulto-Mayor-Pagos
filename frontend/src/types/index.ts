@@ -1,4 +1,4 @@
-export type Role = 'ADMIN' | 'ASESORA';
+﻿export type Role = 'ADMIN' | 'ASESORA';
 
 export interface User {
   id: string;
@@ -16,11 +16,12 @@ export interface ProxyInfo {
   fullName: string;
   isAuthorized: boolean | null;
   validUntil: string | null;
+  notes?: string | null;
+  extra?: Record<string, unknown> | null;
 }
 
 export interface BeneficiaryResult {
   result: 'ENCONTRADO' | 'NO_ENCONTRADO';
-  eligibility?: 'HABILITADO' | 'NO_HABILITADO' | 'REQUIERE_REVISION';
   document?: string;
   beneficiary?: {
     id: string;
@@ -29,6 +30,7 @@ export interface BeneficiaryResult {
     status: string | null;
     isEnabled: boolean | null;
     notes: string | null;
+    extra?: Record<string, unknown> | null;
     proxies: ProxyInfo[];
     recentPayments: Array<{ id: string; paymentPeriod: string; paymentDate: string; claimantType: 'BENEFICIARIO' | 'APODERADO' }>;
   };

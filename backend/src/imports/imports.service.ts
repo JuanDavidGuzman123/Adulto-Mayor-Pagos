@@ -1,14 +1,16 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { ImportStatus, Role } from '@prisma/client';
+﻿import { BadRequestException, Injectable } from '@nestjs/common';
+import { ImportStatus, Prisma } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * MAPEO DE COLUMNAS DEL EXCEL
- * --------------------------
- * IMPORTANTE: No se asume la estructura real del Excel.
- * Cuando se conozca el archivo real, ajustar estos nombres/índices.
- * Se aceptan varios alias por columna para tolerar encabezados comunes.
+ * Mapeo de columnas del Excel (beneficiario/apoderado).
+ * - Soporta encabezado simple (1 fila) con alias.
+ * - Soporta formato real con 2 filas de encabezado:
+ *   fila de grupo ("DATOS DEL BENEFICIARIO" / "DATOS DEL APODERADO")
+ *   + fila de detalle (nombres/apellidos/tipo doc/número de cédula).
+ * El Excel puede cambiar; el mapeo se basa en alias/contiene, no en posiciones fijas.
+ * Además de los campos canónicos, se guardan TODOS los campos del grupo en `extra`.
  */
 const COLUMN_ALIASES = {
   beneficiaryDocument: ['documento_beneficiario', 'documento beneficiario', 'cedula_beneficiario', 'cedula beneficiario', 'documento', 'cedula', 'nro_documento', 'numero_documento'],
@@ -44,6 +46,194 @@ function parseBool(v: string): boolean | null {
   return null;
 }
 
+function parseEnabled(statusRaw: string): boolean | null {
+  const n = normalizeHeader(statusRaw);
+  if (!n) return null;
+  const yes = ['si', 'habilitado', 'activo', 'apto', 'elegible', '1', 'true', 'x'];
+  const no = ['no', 'inhabilitado', 'inactivo', 'no_apto', 'no_elegible', '0', 'false', 'fallecido', 'retirado'];
+  if (yes.includes(n)) return true;
+  if (no.includes(n)) return false;
+  return null;
+}
+
+function includesAny(haystack: string, needles: string[]) {
+  return needles.some((n) => haystack.includes(n));
+}
+
+function isDocField(norm: string) {
+  return (
+    includesAny(norm, ['numero_de_cedula', 'numero_documento', 'nro_documento', 'num_documento']) ||
+    norm === 'cedula' ||
+    norm === 'documento'
+  );
+}
+
+function isNamePartField(norm: string) {
+  return (
+    norm.startsWith('primer_nombre') ||
+    norm.startsWith('segundo_nombre') ||
+    norm.startsWith('primer_apellido') ||
+    norm.startsWith('segundo_apellido')
+  );
+}
+
+function isFullNameField(norm: string) {
+  return includesAny(norm, ['nombre_completo', 'nombres_y_apellidos', 'nombre_beneficiario', 'nombre_apoderado', 'beneficiario', 'apoderado']) || norm === 'nombre';
+}
+
+type ColInfo = { col: number; field: string; group: 'beneficiario' | 'apoderado' | 'general' };
+type ColMap = {
+  headerRowIndex: number;
+  dataStartRow: number;
+  benDoc?: number;
+  benName?: number;
+  benNameParts?: number[];
+  benStatus?: number;
+  proxyDoc?: number;
+  proxyName?: number;
+  proxyNameParts?: number[];
+  proxyAuth?: number;
+  detectedHeaders: string[];
+  allCols: ColInfo[]; // para guardar TODOS los datos en extra
+};
+
+function detectColumns(sheet: ExcelJS.Worksheet): ColMap {
+  const maxScan = Math.min(10, sheet.rowCount);
+  let detailRowIndex = 1;
+  let groupRowIndex = 0;
+
+  for (let r = 1; r <= maxScan; r++) {
+    const row = sheet.getRow(r);
+    let hasDoc = false;
+    let hasName = false;
+    row.eachCell({ includeEmpty: false }, (cell) => {
+      const n = normalizeHeader(cellText(cell.value));
+      if (!n) return;
+      if (isDocField(n)) hasDoc = true;
+      if (isNamePartField(n) || isFullNameField(n)) hasName = true;
+    });
+    if (hasDoc && hasName) {
+      detailRowIndex = r;
+      if (r > 1) {
+        const prev = sheet.getRow(r - 1);
+        let hasGroup = false;
+        prev.eachCell({ includeEmpty: false }, (cell) => {
+          const n = normalizeHeader(cellText(cell.value));
+          if (n.includes('beneficiario') || n.includes('apoderado')) hasGroup = true;
+        });
+        if (hasGroup) groupRowIndex = r - 1;
+      }
+      break;
+    }
+  }
+
+  const detail = sheet.getRow(detailRowIndex);
+  const group = groupRowIndex ? sheet.getRow(groupRowIndex) : null;
+  const detectedHeaders: string[] = [];
+  const benNameParts: number[] = [];
+  const proxyNameParts: number[] = [];
+  const allCols: ColInfo[] = [];
+  const map: ColMap = { headerRowIndex: detailRowIndex, dataStartRow: detailRowIndex + 1, benNameParts, proxyNameParts, detectedHeaders, allCols };
+
+  detail.eachCell({ includeEmpty: false }, (cell, col) => {
+    const field = normalizeHeader(cellText(cell.value));
+    if (!field) return;
+    const grp = group ? normalizeHeader(cellText(group.getCell(col).value)) : '';
+    detectedHeaders.push(grp ? `${grp}:${field}` : field);
+
+    const isBen = grp.includes('beneficiario');
+    const isProxy = grp.includes('apoderado');
+    const groupTag: 'beneficiario' | 'apoderado' | 'general' = isBen ? 'beneficiario' : isProxy ? 'apoderado' : 'general';
+    allCols.push({ col, field, group: groupTag });
+
+    if (isDocField(field)) {
+      if (isBen && !map.benDoc) { map.benDoc = col; return; }
+      if (isProxy && !map.proxyDoc) { map.proxyDoc = col; return; }
+      if (!grp) {
+        if (!map.benDoc) { map.benDoc = col; return; }
+        if (!map.proxyDoc) { map.proxyDoc = col; return; }
+      }
+    }
+
+    if (isNamePartField(field)) {
+      if (isBen) { benNameParts.push(col); return; }
+      if (isProxy) { proxyNameParts.push(col); return; }
+    }
+
+    if (isFullNameField(field)) {
+      if (isBen && !map.benName) { map.benName = col; return; }
+      if (isProxy && !map.proxyName) { map.proxyName = col; return; }
+      if (!grp) {
+        if (includesAny(field, ['apoderado']) && !map.proxyName) { map.proxyName = col; return; }
+        if (!map.benName) { map.benName = col; return; }
+      }
+    }
+
+    if (!map.benStatus && COLUMN_ALIASES.beneficiaryStatus.map(normalizeHeader).includes(field)) { map.benStatus = col; return; }
+    if (!map.proxyAuth && COLUMN_ALIASES.proxyAuthorized.map(normalizeHeader).includes(field)) { map.proxyAuth = col; return; }
+  });
+
+  // Fallback formato simple (1 fila, sin grupos)
+  if (!map.benDoc || (!map.benName && benNameParts.length === 0)) {
+    const headers: Record<string, number> = {};
+    detail.eachCell((cell, col) => { const k = normalizeHeader(cellText(cell.value)); if (k) headers[k] = col; });
+    const findCol = (aliases: string[]) => { for (const a of aliases) { const k = normalizeHeader(a); if (headers[k]) return headers[k]; } return undefined; };
+    map.benDoc = map.benDoc ?? findCol(COLUMN_ALIASES.beneficiaryDocument);
+    map.benName = map.benName ?? findCol(COLUMN_ALIASES.beneficiaryName);
+    map.benStatus = map.benStatus ?? findCol(COLUMN_ALIASES.beneficiaryStatus);
+    map.proxyDoc = map.proxyDoc ?? findCol(COLUMN_ALIASES.proxyDocument);
+    map.proxyName = map.proxyName ?? findCol(COLUMN_ALIASES.proxyName);
+    map.proxyAuth = map.proxyAuth ?? findCol(COLUMN_ALIASES.proxyAuthorized);
+  }
+
+  // Heurística sin grupos: partir nombre parts por posición respecto al 2do doc.
+  if (!groupRowIndex && map.benDoc && map.proxyDoc && benNameParts.length === 0 && proxyNameParts.length === 0) {
+    const allNameParts: number[] = [];
+    detail.eachCell({ includeEmpty: false }, (cell, col) => { if (isNamePartField(normalizeHeader(cellText(cell.value)))) allNameParts.push(col); });
+    for (const c of allNameParts) {
+      if (c < map.proxyDoc!) benNameParts.push(c);
+      else proxyNameParts.push(c);
+    }
+  }
+
+  // Si hay grupos, asegurar que allCols refleje la clasificación (ya lo hace).
+  // Si no hay grupos, marcar todo como 'general' excepto lo que podamos inferir (se guarda en beneficiary.extra).
+  if (!groupRowIndex) {
+    for (const c of allCols) {
+      if (c.col === map.proxyDoc || c.col === map.proxyName || (map.proxyNameParts || []).includes(c.col)) c.group = 'apoderado';
+      else c.group = 'beneficiario'; // contexto general + campos beneficiario -> se guarda en beneficiario.extra
+    }
+  }
+
+  return map;
+}
+
+function composeName(row: ExcelJS.Row, parts: number[] | undefined, singleCol?: number): string {
+  if (parts && parts.length > 0) {
+    const pieces = parts
+      .map((c) => cellText(row.getCell(c).value))
+      .map((s) => s.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    return pieces.join(' ').trim();
+  }
+  if (singleCol) return cellText(row.getCell(singleCol).value).replace(/\s+/g, ' ').trim();
+  return '';
+}
+
+function buildExtra(row: ExcelJS.Row, cols: ColInfo[], group: 'beneficiario' | 'apoderado'): Prisma.InputJsonValue | undefined {
+  const obj: Record<string, string | number | null> = {};
+  for (const c of cols) {
+    if (c.group !== group) continue;
+    const raw = row.getCell(c.col).value;
+    const txt = cellText(raw);
+    if (txt === '') continue;
+    // Preservar números (cédula/códigos) como número cuando aplique, si no como texto.
+    if (typeof raw === 'number' && Number.isFinite(raw)) obj[c.field] = raw;
+    else obj[c.field] = txt;
+  }
+  return Object.keys(obj).length > 0 ? (obj as Prisma.InputJsonValue) : undefined;
+}
+
 @Injectable()
 export class ImportsService {
   constructor(private prisma: PrismaService) {}
@@ -58,12 +248,13 @@ export class ImportsService {
 
   /**
    * Importa beneficiarios/apoderados desde Excel.
-   * Regla (confirmada por defecto, segura):
+   * Regla (segura):
    * - UPSERT por documento del beneficiario (actualiza datos; no borra pagos).
-   * - Apoderados: se upsert por (beneficiaryId, documento). No se borran pagos.
-   * - Filas sin documento de beneficiario o nombre: se reportan como error y no se guardan.
+   * - Apoderados: upsert por (beneficiaryId, documento). No borra pagos.
+   * - Filas sin documento/nombre de beneficiario se reportan y no se guardan.
    * - Duplicados dentro del archivo: se procesa la primera aparición y se reportan las siguientes.
    * - Nunca se eliminan pagos ni importaciones previas.
+   * - Guarda TODOS los campos del grupo beneficiario/apoderado en `extra` (JSON).
    */
   async importBeneficiaries(file: Express.Multer.File, userId: string) {
     if (!file) throw new BadRequestException('Debe adjuntar un archivo Excel');
@@ -88,46 +279,39 @@ export class ImportsService {
       const sheet = workbook.worksheets[0];
       if (!sheet) throw new BadRequestException('El archivo no contiene hojas');
 
-      const headerRow = sheet.getRow(1);
-      const headers: Record<string, number> = {};
-      headerRow.eachCell((cell, col) => {
-        const key = normalizeHeader(cellText(cell.value));
-        if (key) headers[key] = col;
-      });
-
-      const findCol = (aliases: string[]) => {
-        for (const a of aliases) { const k = normalizeHeader(a); if (headers[k]) return headers[k]; }
-        return undefined;
-      };
-
-      const colBenDoc = findCol(COLUMN_ALIASES.beneficiaryDocument);
-      const colBenName = findCol(COLUMN_ALIASES.beneficiaryName);
-      if (!colBenDoc || !colBenName) {
+      const cols = detectColumns(sheet);
+      if (!cols.benDoc || (!cols.benName && (!cols.benNameParts || cols.benNameParts.length === 0))) {
         throw new BadRequestException(
           'No se encontraron las columnas obligatorias de beneficiario (documento y nombre). ' +
-          'Verifique los encabezados del Excel. Encabezados detectados: ' + Object.keys(headers).join(', '),
+            'Encabezados detectados: ' + (cols.detectedHeaders.join(', ') || '(ninguno)'),
         );
       }
-      const colBenStatus = findCol(COLUMN_ALIASES.beneficiaryStatus);
-      const colProxyDoc = findCol(COLUMN_ALIASES.proxyDocument);
-      const colProxyName = findCol(COLUMN_ALIASES.proxyName);
-      const colProxyAuth = findCol(COLUMN_ALIASES.proxyAuthorized);
 
       const seenDocs = new Set<string>();
+      const rows: Array<{
+        rowNumber: number;
+        benDoc: string;
+        benName: string;
+        statusRaw: string;
+        proxyDoc: string;
+        proxyName: string;
+        proxyAuthRaw: string;
+        benExtra?: Prisma.InputJsonValue;
+        proxyExtra?: Prisma.InputJsonValue;
+      }> = [];
 
-      // Procesar por lotes para no bloquear por demasiadas promesas simultáneas.
-      const rows: Array<{ rowNumber: number; benDoc: string; benName: string; statusRaw: string; proxyDoc: string; proxyName: string; proxyAuthRaw: string }> = [];
       sheet.eachRow((row, rowNumber) => {
-        if (rowNumber === 1) return;
-        const benDoc = cellText(row.getCell(colBenDoc).value);
-        const benName = cellText(row.getCell(colBenName).value);
-        const statusRaw = colBenStatus ? cellText(row.getCell(colBenStatus).value) : '';
-        const proxyDoc = colProxyDoc ? cellText(row.getCell(colProxyDoc).value) : '';
-        const proxyName = colProxyName ? cellText(row.getCell(colProxyName).value) : '';
-        const proxyAuthRaw = colProxyAuth ? cellText(row.getCell(colProxyAuth).value) : '';
-        // Saltar filas totalmente vacías
+        if (rowNumber < cols.dataStartRow) return;
+        const benDoc = cellText(row.getCell(cols.benDoc!).value);
+        const benName = composeName(row, cols.benNameParts, cols.benName);
+        const statusRaw = cols.benStatus ? cellText(row.getCell(cols.benStatus).value) : '';
+        const proxyDoc = cols.proxyDoc ? cellText(row.getCell(cols.proxyDoc).value) : '';
+        const proxyName = composeName(row, cols.proxyNameParts, cols.proxyName);
+        const proxyAuthRaw = cols.proxyAuth ? cellText(row.getCell(cols.proxyAuth).value) : '';
         if (!benDoc && !benName && !proxyDoc && !proxyName) return;
-        rows.push({ rowNumber, benDoc, benName, statusRaw, proxyDoc, proxyName, proxyAuthRaw });
+        const benExtra = buildExtra(row, cols.allCols, 'beneficiario');
+        const proxyExtra = buildExtra(row, cols.allCols, 'apoderado');
+        rows.push({ rowNumber, benDoc, benName, statusRaw, proxyDoc, proxyName, proxyAuthRaw, benExtra, proxyExtra });
       });
 
       totalRows = rows.length;
@@ -148,6 +332,7 @@ export class ImportsService {
                 fullName: r.benName,
                 status: r.statusRaw || null,
                 isEnabled: enabled,
+                ...(r.benExtra ? { extra: r.benExtra } : {}),
               };
               let beneficiary;
               let created = false;
@@ -164,12 +349,14 @@ export class ImportsService {
                   update: {
                     fullName: r.proxyName || r.proxyDoc,
                     isAuthorized: parseBool(r.proxyAuthRaw),
+                    ...(r.proxyExtra ? { extra: r.proxyExtra } : {}),
                   },
                   create: {
                     beneficiaryId: beneficiary.id,
                     document: r.proxyDoc,
                     fullName: r.proxyName || r.proxyDoc,
                     isAuthorized: parseBool(r.proxyAuthRaw),
+                    ...(r.proxyExtra ? { extra: r.proxyExtra } : {}),
                   },
                 });
               }
@@ -201,20 +388,18 @@ export class ImportsService {
     } catch (e: any) {
       await this.prisma.importRun.update({
         where: { id: run.id },
-        data: { status: ImportStatus.FAILED, totalRows, processedRows, createdRows, updatedRows, errorRows: errors.length, errors: ([...errors, { row: 0, message: e?.message || 'Error al procesar el archivo' }]).slice(0, 500) as any, finishedAt: new Date() },
+        data: {
+          status: ImportStatus.FAILED,
+          totalRows,
+          processedRows,
+          createdRows,
+          updatedRows,
+          errorRows: errors.length,
+          errors: ([...errors, { row: 0, message: e?.message || 'Error al procesar el archivo' }]).slice(0, 500) as any,
+          finishedAt: new Date(),
+        },
       });
       throw e instanceof BadRequestException ? e : new BadRequestException(e?.message || 'Error al importar el archivo');
     }
   }
-}
-
-function parseEnabled(statusRaw: string): boolean | null {
-  const n = normalizeHeader(statusRaw);
-  if (!n) return null;
-  // Valores comunes; se ajustarán al Excel real.
-  const yes = ['si', 'habilitado', 'activo', 'apto', 'elegible', '1', 'true', 'x'];
-  const no = ['no', 'inhabilitado', 'inactivo', 'no_apto', 'no_elegible', '0', 'false', 'fallecido', 'retirado'];
-  if (yes.includes(n)) return true;
-  if (no.includes(n)) return false;
-  return null; // desconocido => requiere revisión
 }

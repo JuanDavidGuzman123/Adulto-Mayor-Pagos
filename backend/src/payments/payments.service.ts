@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ClaimantType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePaymentDto } from './dto';
@@ -28,26 +28,18 @@ export class PaymentsService {
       include: { proxies: true },
     });
     if (!beneficiary) throw new NotFoundException('Beneficiario no encontrado');
-    if (beneficiary.isEnabled !== true) {
-      throw new BadRequestException('El beneficiario no está habilitado para registrar el pago');
-    }
 
-    // Validación de quién reclama (el backend no confía en el frontend).
-    if (dto.claimantType === ClaimantType.BENEFICIARIO) {
-      if (claimantDoc !== beneficiary.document) {
-        throw new BadRequestException('El documento no coincide con el beneficiario');
-      }
-    } else {
-      const proxy = beneficiary.proxies.find((p) => p.document === claimantDoc);
-      if (!proxy) {
-        throw new BadRequestException('El apoderado no está asociado a este beneficiario');
-      }
-      if (proxy.isAuthorized === false) {
-        throw new BadRequestException('El apoderado no tiene autorización vigente');
-      }
-      // Si isAuthorized es null (sin dato en el Excel), se permite solo por asociación+documento,
-      // pero la asesora debe verificar físicamente. Esto se ajustará cuando se conozca el Excel real.
+    // El pago solo lo puede reclamar un apoderado asociado al beneficiario.
+    const claimantType = ClaimantType.APODERADO;
+    const proxy = beneficiary.proxies.find((p) => p.document === claimantDoc);
+    if (!proxy) {
+      throw new BadRequestException('El apoderado no está asociado a este beneficiario');
     }
+    if (proxy.isAuthorized === false) {
+      throw new BadRequestException('El apoderado no tiene autorización vigente');
+    }
+    // Si isAuthorized es null (sin dato en el Excel), se permite por asociación+documento,
+    // pero la asesora debe verificar físicamente la autorización.
 
     // Anti-duplicado por (beneficiario, periodo). También respaldado por restricción única en BD.
     const existing = await this.prisma.payment.findUnique({
@@ -63,7 +55,7 @@ export class PaymentsService {
           beneficiaryId: beneficiary.id,
           paymentPeriod: period,
           paymentDate: new Date(dto.paymentDate),
-          claimantType: dto.claimantType,
+          claimantType,
           claimantDocument: claimantDoc,
           registeredById: userId,
         },
