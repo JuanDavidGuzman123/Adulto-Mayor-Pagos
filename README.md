@@ -31,6 +31,8 @@ El backend crea un administrador inicial si no existe (usa `ADMIN_*` del `.env`)
 - Por seguridad queda marcado con `mustChangePassword=true` (debe cambiar la contraseña al ingresar).
 
 ## Ejecución con Docker
+Requisito: Docker (Docker Desktop en Windows/Mac, Docker Engine + compose en Linux).
+
 ```bash
 docker compose up --build
 ```
@@ -39,7 +41,15 @@ Servicios:
 - Backend API: http://localhost:3000/api
 - PostgreSQL: localhost:5432
 
-El contenedor del backend ejecuta `prisma migrate deploy` al iniciar.
+El contenedor del backend ejecuta `prisma migrate deploy` y el seed del administrador inicial al iniciar.
+
+### Abrir desde otro computador (misma red)
+1. En el computador servidor, ejecutar `docker compose up -d --build`.
+2. Averiguar la IP local del servidor (ej. `192.168.1.50`).
+3. Desde el otro computador abrir: `http://192.168.1.50:5173`.
+4. Permitir los puertos 5173 (y 3000 si se requiere) en el firewall del servidor.
+
+Importante: la app debe quedar corriendo en el computador servidor; el repositorio de GitHub es el código, no un sitio ya publicado.
 
 ## Ejecución en desarrollo (local)
 Base de datos (ejemplo con Docker solo para DB):
