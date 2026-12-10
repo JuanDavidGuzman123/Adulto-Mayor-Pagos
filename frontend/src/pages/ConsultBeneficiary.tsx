@@ -70,11 +70,14 @@ export function ConsultBeneficiaryPage() {
   const [data, setData] = useState<BeneficiaryResult | null>(null);
 
   const [claimantDoc, setClaimantDoc] = useState('');
+  const [claimantIsProxy, setClaimantIsProxy] = useState<'SI' | 'NO'>('SI');
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payMsg, setPayMsg] = useState('');
   const [payErr, setPayErr] = useState('');
   const [paying, setPaying] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectMsg, setRejectMsg] = useState('');
 
   const search = async (docValue?: string) => {
     const doc = (docValue ?? documento).trim();
@@ -90,6 +93,8 @@ export function ConsultBeneficiaryPage() {
       if (res.result === 'ENCONTRADO') {
         // El pago solo lo puede reclamar un apoderado.
         setClaimantDoc(res.beneficiary?.proxies?.[0]?.document || '');
+        setClaimantIsProxy('SI');
+        setRejectMsg('');
       }
     } catch (err: any) {
       setError(err.message || 'No se pudo consultar el beneficiario');
@@ -112,30 +117,43 @@ export function ConsultBeneficiaryPage() {
     const b = data.beneficiary;
     const doc = claimantDoc.trim();
 
+    if (claimantIsProxy === 'NO') {
+      return {
+        ok: false,
+        reject: true,
+        label: 'Pago rechazado',
+        detail: 'La persona que reclama NO es el apoderado. El pago no se puede registrar.',
+        tone: 'red' as const,
+      };
+    }
+
     if (!doc) {
-      return { ok: false, label: 'Falta documento', detail: 'Ingrese el documento del apoderado que reclama.', tone: 'amber' as const };
+      return { ok: false, reject: false, label: 'Falta documento', detail: 'Ingrese el documento del apoderado que reclama.', tone: 'amber' as const };
     }
 
     const proxy = b.proxies.find((p) => p.document === doc);
     if (!proxy) {
       return {
         ok: false,
-        label: 'No habilitado',
-        detail: 'El documento no corresponde a un apoderado asociado a este beneficiario.',
+        reject: true,
+        label: 'Pago rechazado',
+        detail: 'El documento no corresponde a un apoderado asociado a este beneficiario. No se puede registrar el pago.',
         tone: 'red' as const,
       };
     }
     if (proxy.isAuthorized === false) {
       return {
         ok: false,
-        label: 'No habilitado',
-        detail: 'El apoderado está asociado, pero no tiene autorización vigente.',
+        reject: true,
+        label: 'Pago rechazado',
+        detail: 'El apoderado está asociado, pero no tiene autorización vigente. No se puede registrar el pago.',
         tone: 'red' as const,
       };
     }
     if (proxy.isAuthorized === null) {
       return {
         ok: true,
+        reject: false,
         label: 'Habilitado para reclamar',
         detail: 'El apoderado está asociado y el documento coincide. No hay dato de vigencia en la base: verifique físicamente la autorización.',
         tone: 'green' as const,
@@ -143,11 +161,12 @@ export function ConsultBeneficiaryPage() {
     }
     return {
       ok: true,
+      reject: false,
       label: 'Habilitado para reclamar',
       detail: 'El apoderado está asociado y tiene autorización vigente.',
       tone: 'green' as const,
     };
-  }, [data, claimantDoc]);
+  }, [data, claimantDoc, claimantIsProxy]);
 
   const onSubmitSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -155,7 +174,15 @@ export function ConsultBeneficiaryPage() {
   };
 
   const openConfirm = () => {
-    if (!data?.beneficiary || !validation?.ok) return;
+    if (!data?.beneficiary) return;
+    if (validation?.reject) {
+      setPayErr('');
+      setPayMsg('');
+      setRejectMsg(validation.detail);
+      setRejectOpen(true);
+      return;
+    }
+    if (!validation?.ok) return;
     if (!paymentDate) {
       setPayErr('Seleccione la fecha de pago.');
       return;
@@ -336,23 +363,49 @@ export function ConsultBeneficiaryPage() {
               </div>
               <p className="mt-1 text-sm text-slate-600">El pago solo puede ser reclamado por un apoderado asociado y autorizado.</p>
 
-              <div className="mt-4">
-                <Field label="Documento del apoderado que reclama">
-                  <TextInput
-                    inputMode="numeric"
-                    value={claimantDoc}
-                    onChange={(e) => setClaimantDoc(e.target.value)}
-                    placeholder="Ingrese el documento del apoderado"
-                    list="proxy-docs"
-                  />
-                  <datalist id="proxy-docs">
-                    {data.beneficiary.proxies.map((p) => (
-                      <option key={p.id} value={p.document}>{p.fullName}</option>
-                    ))}
-                  </datalist>
+              <div className="mt-4 space-y-4">
+                <Field label="¿La persona que reclama es el apoderado?">
+                  <div className="mt-1 flex flex-wrap gap-4">
+                    <label className="flex items-center gap-2 text-sm text-slate-800">
+                      <input
+                        type="radio"
+                        name="claimantIsProxy"
+                        checked={claimantIsProxy === 'SI'}
+                        onChange={() => { setClaimantIsProxy('SI'); setRejectMsg(''); setPayErr(''); }}
+                      />
+                      Sí, es el apoderado
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-slate-800">
+                      <input
+                        type="radio"
+                        name="claimantIsProxy"
+                        checked={claimantIsProxy === 'NO'}
+                        onChange={() => { setClaimantIsProxy('NO'); setPayMsg(''); setPayErr(''); }}
+                      />
+                      No es el apoderado
+                    </label>
+                  </div>
                 </Field>
+
+                {claimantIsProxy === 'SI' && (
+                  <Field label="Documento del apoderado que reclama">
+                    <TextInput
+                      inputMode="numeric"
+                      value={claimantDoc}
+                      onChange={(e) => setClaimantDoc(e.target.value)}
+                      placeholder="Ingrese el documento del apoderado"
+                      list="proxy-docs"
+                    />
+                    <datalist id="proxy-docs">
+                      {data.beneficiary.proxies.map((p) => (
+                        <option key={p.id} value={p.document}>{p.fullName}</option>
+                      ))}
+                    </datalist>
+                  </Field>
+                )}
+
                 {data.beneficiary.proxies.length === 0 && (
-                  <p className="mt-2 text-xs text-amber-700">Este beneficiario no tiene apoderados registrados; no es posible registrar el pago.</p>
+                  <p className="text-xs text-amber-700">Este beneficiario no tiene apoderados registrados; no es posible registrar el pago.</p>
                 )}
               </div>
 
@@ -403,19 +456,39 @@ export function ConsultBeneficiaryPage() {
                 </div>
               )}
 
-              <Button
-                variant="success"
-                size="lg"
-                onClick={openConfirm}
-                disabled={!validation?.ok || paying}
-                className="mt-4 w-full"
-              >
-                {paying ? <Spinner className="h-4 w-4" /> : <CheckCircleIcon size={19} />}
-                {paying ? 'Registrando...' : 'Registrar pago'}
-              </Button>
+              {rejectMsg && (
+                <div className="mt-3">
+                  <Alert tone="red" title="Pago rechazado">
+                    {rejectMsg}
+                  </Alert>
+                </div>
+              )}
 
-              {!validation?.ok && (
-                <p className="mt-2 text-center text-xs text-slate-500">El botón se habilita solo cuando la validación es satisfactoria.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  onClick={openConfirm}
+                  disabled={!validation?.reject || paying}
+                  className="w-full border-red-200 text-red-700 hover:bg-red-50"
+                >
+                  <XCircleIcon size={19} />
+                  Rechazar pago
+                </Button>
+                <Button
+                  variant="success"
+                  size="lg"
+                  onClick={openConfirm}
+                  disabled={!validation?.ok || paying}
+                  className="w-full"
+                >
+                  {paying ? <Spinner className="h-4 w-4" /> : <CheckCircleIcon size={19} />}
+                  {paying ? 'Registrando...' : 'Registrar pago'}
+                </Button>
+              </div>
+
+              {!validation?.ok && !validation?.reject && (
+                <p className="mt-2 text-center text-xs text-slate-500">Ingrese/valide los datos del apoderado para registrar, o marque que no es el apoderado para rechazar.</p>
               )}
             </Card>
           </div>
@@ -452,6 +525,51 @@ export function ConsultBeneficiaryPage() {
               </div>
             ))}
           </dl>
+        )}
+
+      </Modal>
+
+      {/* Rechazo */}
+      <Modal
+        open={rejectOpen}
+        onClose={() => setRejectOpen(false)}
+        title="Rechazar pago"
+        description="Confirme que el pago no puede realizarse porque la persona no es el apoderado autorizado."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRejectOpen(false)}>Volver</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setRejectOpen(false);
+                setPayMsg('');
+                setRejectMsg(validation?.detail || 'Pago rechazado: la persona no es el apoderado asociado/autorizado.');
+              }}
+            >
+              <XCircleIcon size={18} /> Confirmar rechazo
+            </Button>
+          </>
+        }
+      >
+        {data?.beneficiary && (
+          <div className="space-y-3">
+            <Alert tone="red" title="No se registrará el pago">
+              {validation?.detail || 'La persona que reclama no es el apoderado. El pago no puede registrarse.'}
+            </Alert>
+            <dl className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 text-sm">
+              {[
+                ['Beneficiario', data.beneficiary.fullName],
+                ['Documento beneficiario', data.beneficiary.document],
+                ['Motivo', claimantIsProxy === 'NO' ? 'No es el apoderado' : 'Documento no corresponde a apoderado autorizado'],
+                ['Documento presentado', claimantDoc.trim() || '—'],
+              ].map(([k, v]) => (
+                <div key={k} className="flex items-center justify-between gap-4 px-4 py-2.5">
+                  <dt className="text-slate-500">{k}</dt>
+                  <dd className="text-right font-semibold text-slate-800">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         )}
       </Modal>
     </div>
