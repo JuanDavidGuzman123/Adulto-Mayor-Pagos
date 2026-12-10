@@ -69,7 +69,55 @@ export class ReportsService {
     };
   }
 
-  async exportPayments(periodId?: string): Promise<Buffer> {
+  
+  /// Metodos nuevos: resumen por oficina y consulta de pagos por oficina/periodo
+
+  async summaryByOffice(periodId?: string) {
+    const where = periodId ? { paymentPeriodId: periodId } : {};
+    const [totalPayments, byOffice, periods] = await Promise.all([
+      this.prisma.payment.count({ where }),
+      this.prisma.payment.groupBy({ by: ["registeredById"], where, _count: { _all: true } }),
+      this.prisma.paymentPeriod.findMany({ orderBy: { startedAt: "desc" } }),
+    ]);
+
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: byOffice.map((x) => x.registeredById) } },
+      select: { id: true, fullName: true, username: true },
+    });
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const officeRows = byOffice.map((o) => ({
+      officeId: o.registeredById,
+      officeName: userMap.get(o.registeredById)?.fullName || userMap.get(o.registeredById)?.username || o.registeredById,
+      totalPayments: o._count._all,
+    })).sort((a, b) => b.totalPayments - a.totalPayments);
+
+    return {
+      totalPayments,
+      offices: officeRows,
+      periods,
+    };
+  }
+
+  async paymentsByOffice(periodId?: string, officeId?: string) {
+    const where: any = {};
+    if (periodId) { where.paymentPeriodId = periodId; }
+    if (officeId) { where.registeredById = officeId; }
+
+    const payments = await this.prisma.payment.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: {
+        beneficiary: { select: { document: true, fullName: true } },
+        registeredBy: { select: { fullName: true, username: true } },
+        period: { select: { id: true, name: true, startedAt: true, endedAt: true } },
+      },
+    });
+
+    return payments;
+  }
+
+async exportPayments(periodId?: string): Promise<Buffer> {
     const where = periodId ? { paymentPeriodId: periodId } : {};
     const payments = await this.prisma.payment.findMany({
       where,
