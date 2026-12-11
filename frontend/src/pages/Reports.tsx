@@ -110,7 +110,7 @@ export function ReportsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-brand-900">Reportes</h1>
-          <p className="mt-1 text-sm text-slate-600">Consulte pagos por oficina y por periodo, y revise qu? oficina registr? cada operaci?n.</p>
+          <p className="mt-1 text-sm text-slate-600">Consulte pagos por oficina y por periodo, y revise que oficina registra cada operación.</p>
         </div>
         <Button variant="success" onClick={exportExcel} loading={exporting}>
           {!exporting && <DownloadIcon size={18} />}
@@ -158,7 +158,7 @@ export function ReportsPage() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Total de pagos registrados" value={summary?.totalPayments ?? 0} icon={<ReceiptIcon size={19} />} />
             <StatCard label="Oficinas que registraron pagos" value={officesWithPayments} icon={<UsersIcon size={19} />} />
-            <StatCard label="Oficina con m?s pagos" value={topOffice ? topOffice.totalPayments : 0} icon={<ChartIcon size={19} />} />
+            <StatCard label="Oficina con mis pagos" value={topOffice ? topOffice.totalPayments : 0} icon={<ChartIcon size={19} />} />
             <Card className="p-5">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Periodo seleccionado</p>
               <p className="mt-2 text-sm font-semibold text-brand-900">{selectedPeriodLabel}</p>
@@ -169,7 +169,7 @@ export function ReportsPage() {
           <Card className="overflow-hidden">
             <div className="border-b border-slate-100 px-5 py-4">
               <h2 className="font-bold text-brand-900">Pagos por oficina</h2>
-              <p className="text-xs text-slate-500">Cantidad de pagos registrados por cada oficina (seg?n filtro de periodo).</p>
+              <p className="text-xs text-slate-500">Cantidad de pagos registrados por cada oficina (según filtro de periodo).</p>
             </div>
             {!officeSummary || officeSummary.offices.length === 0 ? (
               <EmptyState icon={<UsersIcon size={22} />} title="Sin pagos para el filtro" description="No hay pagos registrados para el periodo seleccionado." />
@@ -206,7 +206,7 @@ export function ReportsPage() {
             <div className="border-b border-slate-100 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-bold text-brand-900">Operaciones registradas</h2>
-                <p className="text-xs text-slate-500">Detalle de pagos y la oficina que realiz? cada registro.</p>
+                <p className="text-xs text-slate-500">Detalle de pagos y la oficina que realiza cada registro.</p>
               </div>
               <Badge tone="blue">{ops?.total ?? 0} registros</Badge>
             </div>
@@ -219,7 +219,7 @@ export function ReportsPage() {
                     <tr className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <th className="px-4 py-2.5 font-semibold">Beneficiario</th>
                       <th className="px-4 py-2.5 font-semibold">Documento</th>
-                      <th className="px-4 py-2.5 font-semibold">Oficina que registr?</th>
+                      <th className="px-4 py-2.5 font-semibold">Oficina que registra</th>
                       <th className="px-4 py-2.5 font-semibold">Fecha de registro</th>
                       <th className="px-4 py-2.5 font-semibold">Periodo</th>
                       <th className="px-4 py-2.5 font-semibold">Tipo reclamante</th>
@@ -252,8 +252,8 @@ export function ReportsPage() {
           <Card className="p-5">
             <h2 className="font-bold text-brand-900">Notas</h2>
             <ul className="mt-2 space-y-1.5 text-sm text-slate-600">
-              <li>? El periodo se detecta autom?ticamente al importar un Excel; al importar uno nuevo, el periodo anterior se cierra y sus pagos se conservan.</li>
-              <li>? Los pagos quedan asociados a la cuenta que inici? sesi?n (no se puede atribuir a otra oficina desde el frontend).</li>
+              <li>? El periodo se detecta automaticamente al importar un Excel; al importar uno nuevo, el periodo anterior se cierra y sus pagos se conservan.</li>
+              <li>? Los pagos quedan asociados a la cuenta que inicia sesion (no se puede atribuir a otra oficina desde el frontend).</li>
               <li>? {summary?.notes?.pendingPayments || ''}</li>
             </ul>
           </Card>

@@ -145,9 +145,9 @@ export class UsersService {
       if (!fullName && !usernameRaw) return;
 
       const errors: string[] = [];
-      if (!fullName) errors.push('El nombre de la oficina est? vac?o');
-      if (!usernameRaw) errors.push('El usuario est? vac?o');
-      else if (!username) errors.push('El usuario no es v?lido');
+      if (!fullName) errors.push('El nombre de la oficina esta vacio');
+      if (!usernameRaw) errors.push('El usuario esta vacio');
+      else if (!username) errors.push('El usuario no es valido');
 
       if (username) {
         if (seen.has(username)) errors.push('Usuario duplicado en el archivo');

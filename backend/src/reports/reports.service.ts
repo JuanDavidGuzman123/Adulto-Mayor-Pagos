@@ -168,7 +168,7 @@ export class ReportsService {
       { header: 'Nombre beneficiario', key: 'benName', width: 36 },
       { header: 'Tipo reclamante', key: 'type', width: 16 },
       { header: 'Documento reclamante', key: 'claimantDoc', width: 20 },
-      { header: 'Oficina que registr?', key: 'office', width: 30 },
+      { header: 'Oficina que registra', key: 'office', width: 30 },
       { header: 'Usuario', key: 'username', width: 20 },
       { header: 'Fecha registro', key: 'createdAt', width: 20 },
     ];

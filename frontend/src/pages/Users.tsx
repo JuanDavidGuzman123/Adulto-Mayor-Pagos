@@ -71,12 +71,12 @@ export function UsersPage() {
   };
 
   const resetPassword = async (u: UserRow) => {
-    if (!confirm(`?Restablecer la contrase?a de ${u.fullName} (${u.username})? Se generar? una contrase?a temporal nueva.`)) return;
+    if (!confirm(`?Restablecer la contraseña de ${u.fullName} (${u.username})? Se generara una contraseña temporal nueva.`)) return;
     setSaving(true); setMsg(''); setError('');
     try {
       const res = await api<{ fullName: string; username: string; temporaryPassword: string }>(`/api/users/${u.id}/reset-password`, { method: 'PATCH' });
       setResetResult(res);
-      setMsg(`Contrase?a temporal generada para ${res.username}. Debe cambiarla al ingresar.`);
+      setMsg(`Contraseña temporal generada para ${res.username}. Debe cambiarla al ingresar.`);
       await load();
     } catch (e: any) { setError(e.message); }
     finally { setSaving(false); }
@@ -122,7 +122,7 @@ export function UsersPage() {
 
   const confirmBulk = async () => {
     if (!bulkFile) return;
-    if (!confirm('Se crear?n las cuentas v?lidas. ?Continuar?')) return;
+    if (!confirm('Se crearan las cuentas validas. ?Continuar?')) return;
     setBulkLoading(true); setError('');
     try {
       const fd = new FormData();
@@ -137,7 +137,7 @@ export function UsersPage() {
   };
 
   const downloadCreds = (items: Array<{ fullName: string; username: string; temporaryPassword: string }>, filename: string) => {
-    const header = 'Nombre de la oficina,Usuario,Contrase?a temporal\n';
+    const header = 'Nombre de la oficina,Usuario,Contraseña temporal\n';
     const body = items.map(i => [i.fullName, i.username, i.temporaryPassword].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
     const blob = new Blob([header + body], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -147,8 +147,8 @@ export function UsersPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-brand-900">Gesti?n de oficinas</h1>
-        <p className="mt-1 text-sm text-slate-600">Cada oficina tiene una cuenta compartida. Cree cuentas, c?rguelas masivamente y gestione su acceso.</p>
+        <h1 className="text-2xl font-bold text-brand-900">Gestion de oficinas</h1>
+        <p className="mt-1 text-sm text-slate-600">Cada oficina tiene una cuenta compartida. Cree cuentas, carguelas masivamente y gestione su acceso.</p>
       </div>
 
       {msg && <Alert tone="green">{msg}</Alert>}
@@ -157,7 +157,7 @@ export function UsersPage() {
       {createdCreds && (
         <Card className="p-4 border-accent-200 bg-accent-50">
           <h3 className="font-semibold text-brand-900">Credenciales generadas (mostrar una sola vez)</h3>
-          <p className="mt-1 text-sm text-slate-700">Oficina: <b>{createdCreds.fullName}</b> ? Usuario: <b>{createdCreds.username}</b> ? Contrase?a temporal: <b className="font-mono">{createdCreds.temporaryPassword}</b></p>
+          <p className="mt-1 text-sm text-slate-700">Oficina: <b>{createdCreds.fullName}</b> ? Usuario: <b>{createdCreds.username}</b> ? Contraseña temporal: <b className="font-mono">{createdCreds.temporaryPassword}</b></p>
           <div className="mt-3 flex gap-2">
             <Button variant="outline" size="sm" onClick={() => downloadCreds([createdCreds], 'credencial_oficina.csv')}>Descargar CSV</Button>
             <Button variant="ghost" size="sm" onClick={() => setCreatedCreds(null)}>Ocultar</Button>
@@ -167,8 +167,8 @@ export function UsersPage() {
 
       {resetResult && (
         <Card className="p-4 border-amber-200 bg-amber-50">
-          <h3 className="font-semibold text-brand-900">Contrase?a restablecida (mostrar una sola vez)</h3>
-          <p className="mt-1 text-sm text-slate-700">Oficina: <b>{resetResult.fullName}</b> ? Usuario: <b>{resetResult.username}</b> ? Contrase?a temporal: <b className="font-mono">{resetResult.temporaryPassword}</b></p>
+          <h3 className="font-semibold text-brand-900">Contraseña restablecida (mostrar una sola vez)</h3>
+          <p className="mt-1 text-sm text-slate-700">Oficina: <b>{resetResult.fullName}</b> ? Usuario: <b>{resetResult.username}</b> ? Contraseña temporal: <b className="font-mono">{resetResult.temporaryPassword}</b></p>
           <div className="mt-3 flex gap-2">
             <Button variant="outline" size="sm" onClick={() => downloadCreds([resetResult], 'credencial_restablecida.csv')}>Descargar CSV</Button>
             <Button variant="ghost" size="sm" onClick={() => setResetResult(null)}>Ocultar</Button>
@@ -179,7 +179,7 @@ export function UsersPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="text-lg font-semibold text-brand-900">Crear oficina</h2>
-          <p className="mt-1 text-sm text-slate-600">La contrase?a temporal se genera autom?ticamente.</p>
+          <p className="mt-1 text-sm text-slate-600">La contraseña temporal se genera automaticamente.</p>
           <form onSubmit={createOffice} className="mt-4 space-y-3">
             <Field label="Nombre de la oficina">
               <TextInput value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Ej. Oficina Centro" required />
@@ -193,7 +193,7 @@ export function UsersPage() {
 
         <Card className="p-5">
           <h2 className="text-lg font-semibold text-brand-900">Carga masiva (Excel)</h2>
-          <p className="mt-1 text-sm text-slate-600">Descargue la plantilla, compl?tela y c?rguela. Se generan contrase?as temporales para cada cuenta v?lida.</p>
+          <p className="mt-1 text-sm text-slate-600">Descargue la plantilla, completela y carguela. Se generan contraseñas temporales para cada cuenta válida.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="outline" onClick={downloadTemplate}><DownloadIcon size={16} /> Descargar plantilla</Button>
           </div>
@@ -201,18 +201,18 @@ export function UsersPage() {
             <input type="file" accept=".xlsx,.xls" onChange={(e) => { setBulkFile(e.target.files?.[0] || null); setBulkPreview(null); setBulkResult(null); }} className="block w-full text-sm text-slate-600" />
             <div className="flex gap-2">
               <Button variant="outline" onClick={uploadPreview} disabled={!bulkFile || bulkLoading}><UploadIcon size={16} /> Analizar archivo</Button>
-              <Button onClick={confirmBulk} disabled={!bulkPreview || bulkPreview.validCount === 0 || bulkLoading} loading={bulkLoading}>Crear cuentas v?lidas</Button>
+              <Button onClick={confirmBulk} disabled={!bulkPreview || bulkPreview.validCount === 0 || bulkLoading} loading={bulkLoading}>Crear cuentas validas</Button>
             </div>
           </div>
           {bulkPreview && (
             <div className="mt-4 text-sm text-slate-700">
-              <p><b>{bulkPreview.total}</b> filas ? <span className="text-green-700">{bulkPreview.validCount} v?lidas</span> ? <span className="text-red-700">{bulkPreview.errorCount} con errores</span></p>
+              <p><b>{bulkPreview.total}</b> filas ? <span className="text-green-700">{bulkPreview.validCount} validas</span> ? <span className="text-red-700">{bulkPreview.errorCount} con errores</span></p>
               {bulkPreview.errorCount > 0 && (
                 <div className="mt-2 max-h-40 overflow-auto rounded border border-red-100 bg-red-50 p-2 text-xs text-red-800">
                   {bulkPreview.rows.filter(r => r.status === 'ERROR').slice(0, 20).map(r => (
                     <div key={r.rowNumber}>Fila {r.rowNumber} ({r.username || r.fullName || 'sin datos'}): {r.errors.join('; ')}</div>
                   ))}
-                  {bulkPreview.errorCount > 20 && <div>? y {bulkPreview.errorCount - 20} m?s.</div>}
+                  {bulkPreview.errorCount > 20 && <div>? y {bulkPreview.errorCount - 20} mas.</div>}
                 </div>
               )}
             </div>
@@ -251,7 +251,7 @@ export function UsersPage() {
                   <th className="px-4 py-3 font-semibold">Usuario</th>
                   <th className="px-4 py-3 font-semibold">Rol</th>
                   <th className="px-4 py-3 font-semibold">Estado</th>
-                  <th className="px-4 py-3 font-semibold">Creaci?n</th>
+                  <th className="px-4 py-3 font-semibold">Creación</th>
                   <th className="px-4 py-3 text-right font-semibold">Acciones</th>
                 </tr>
               </thead>
