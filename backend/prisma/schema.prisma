@@ -27,7 +27,8 @@ enum ImportStatus {
 model User {
   id                 String    @id @default(cuid())
   fullName           String
-  document           String    @unique
+  // Documento opcional: las cuentas de oficina no requieren cédula de asesora.
+  document           String?   @unique
   username           String    @unique
   passwordHash       String
   role               Role      @default(ASESORA)

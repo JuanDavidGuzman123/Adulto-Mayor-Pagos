@@ -60,7 +60,7 @@ export function RegisterPage() {
             </div>
 
             <Field label="Número de documento">
-              <TextInput inputMode="numeric" value={form.document} onChange={(e) => set('document', e.target.value)} placeholder="Documento de identidad" required />
+              <TextInput inputMode="numeric" value={form.document} onChange={(e) => set('document', e.target.value)} placeholder="Documento de identidad (opcional)" />
             </Field>
 
             <Field label="Nombre de usuario">

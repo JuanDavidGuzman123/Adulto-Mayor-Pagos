@@ -23,7 +23,7 @@ const navItems: NavItem[] = [
   { to: '/pagos', label: 'Pagos registrados', icon: ReceiptIcon },
   { to: '/reportes', label: 'Reportes', icon: ChartIcon, adminOnly: true },
   { to: '/importar', label: 'Importar Excel', icon: UploadIcon, adminOnly: true },
-  { to: '/usuarios', label: 'Usuarios', icon: UsersIcon, adminOnly: true },
+  { to: '/usuarios', label: 'Gesti?n de oficinas', icon: UsersIcon, adminOnly: true },
 ];
 
 function initials(name?: string) {

@@ -117,8 +117,37 @@ export class ReportsService {
     return payments;
   }
 
-async exportPayments(periodId?: string): Promise<Buffer> {
-    const where = periodId ? { paymentPeriodId: periodId } : {};
+  async operations(filters: { periodId?: string; officeId?: string; beneficiaryDocument?: string }) {
+    const where: any = {};
+    if (filters.periodId) where.paymentPeriodId = filters.periodId;
+    if (filters.officeId) where.registeredById = filters.officeId;
+    if (filters.beneficiaryDocument) {
+      where.beneficiary = { document: { contains: filters.beneficiaryDocument.trim() } };
+    }
+    const [rows, periods, offices] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+        include: {
+          beneficiary: { select: { document: true, fullName: true } },
+          registeredBy: { select: { id: true, fullName: true, username: true } },
+          period: { select: { id: true, name: true, startedAt: true, endedAt: true, isActive: true } },
+        },
+      }),
+      this.prisma.paymentPeriod.findMany({ orderBy: { startedAt: 'desc' } }),
+      this.prisma.user.findMany({ orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, username: true, role: true } }),
+    ]);
+    const total = await this.prisma.payment.count({ where });
+    return { total, rows, periods, offices };
+  }
+
+  async exportPayments(filters: { periodId?: string; officeId?: string; beneficiaryDocument?: string }): Promise<Buffer> {
+    const where: any = {};
+    if (filters.periodId) where.paymentPeriodId = filters.periodId;
+    if (filters.officeId) where.registeredById = filters.officeId;
+    if (filters.beneficiaryDocument) where.beneficiary = { document: { contains: filters.beneficiaryDocument.trim() } };
+
     const payments = await this.prisma.payment.findMany({
       where,
       orderBy: { createdAt: 'desc' },
@@ -139,7 +168,8 @@ async exportPayments(periodId?: string): Promise<Buffer> {
       { header: 'Nombre beneficiario', key: 'benName', width: 36 },
       { header: 'Tipo reclamante', key: 'type', width: 16 },
       { header: 'Documento reclamante', key: 'claimantDoc', width: 20 },
-      { header: 'Registrado por', key: 'user', width: 28 },
+      { header: 'Oficina que registr?', key: 'office', width: 30 },
+      { header: 'Usuario', key: 'username', width: 20 },
       { header: 'Fecha registro', key: 'createdAt', width: 20 },
     ];
     ws.getRow(1).font = { bold: true };
@@ -152,11 +182,13 @@ async exportPayments(periodId?: string): Promise<Buffer> {
         benName: p.beneficiary.fullName,
         type: p.claimantType,
         claimantDoc: p.claimantDocument,
-        user: `${p.registeredBy.fullName} (${p.registeredBy.username})`,
+        office: p.registeredBy?.fullName || 'Sin oficina identificada',
+        username: p.registeredBy?.username || '',
         createdAt: p.createdAt.toISOString(),
       });
     }
     const buf = await wb.xlsx.writeBuffer();
     return Buffer.from(buf);
   }
+
 }
